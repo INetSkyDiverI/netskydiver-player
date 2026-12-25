@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 *.backup*
 yt-dlp
+deno
+deno.zip
+yt-dlp.tmp

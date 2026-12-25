@@ -1,31 +1,25 @@
 # NetSkyDiver Player
 
-Versione **1.0.0** — player GTK3 per Linux che riproduce una playlist YouTube dentro una cornice futuristica sagomata, usando mpv e yt-dlp.
+Versione **1.0.0** — player GTK3 per Linux che riproduce una playlist YouTube **senza pubblicità** dentro una cornice futuristica sagomata, usando mpv e yt-dlp.
 
 ![NetSkyDiver Player](screenshots/player.png)
 
-## Requisiti
-
-Sviluppato su Debian 12 con XFCE. Serve una sessione **X11** (non Wayland).
-
-```bash
-sudo apt install python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 mpv nodejs
-```
-
-La versione di `yt-dlp` di Debian è spesso troppo vecchia per YouTube. Scarica quella aggiornata nella cartella del progetto:
-
-```bash
-wget https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
-chmod +x yt-dlp
-```
-
-## Avvio
+## Installazione (Arch, Slackware, Debian)
 
 ```bash
 git clone https://github.com/INetSkyDiverI/netskydiver-player.git
 cd netskydiver-player
+./install.sh
 python3 rounded-player.py
 ```
+
+Lo script installa i pacchetti necessari e scarica nella cartella del progetto la versione autonoma di `yt-dlp` e, se manca un runtime JavaScript adatto, Deno.
+
+- **Arch:** tutto dai repository ufficiali. Installazione e riproduzione provate.
+- **Slackware:** pensato per un'installazione completa. Su 15.0 lo script compila mpv da SlackBuilds.org. **Non ancora provato.**
+- **Debian 12:** è il sistema su cui il player è stato sviluppato (lo script di installazione non è stato provato qui).
+
+Serve **X11**; su un desktop Wayland il player passa da XWayland.
 
 ## Comandi
 

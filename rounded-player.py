@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import socket
 import subprocess
 import tempfile
+
+# Window shapes and mpv embedding need X11: on a Wayland desktop use XWayland.
+os.environ['GDK_BACKEND'] = 'x11'
+os.environ.pop('WAYLAND_DISPLAY', None)
 
 import cairo
 import gi
@@ -14,11 +19,14 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('GdkX11', '3.0')
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
 
-__version__ = '1.0.0'
+__version__ = '1.1.0'
 
 BASE = Path(__file__).resolve().parent
 # A yt-dlp placed next to the script wins over the system one.
 YTDLP = BASE / 'yt-dlp' if (BASE / 'yt-dlp').exists() else shutil.which('yt-dlp') or 'yt-dlp'
+# yt-dlp needs a JavaScript runtime: Deno (also next to the script) or Node.js 22+.
+DENO = str(BASE / 'deno') if (BASE / 'deno').exists() else shutil.which('deno')
+JS_RUNTIME = f'deno:{DENO}' if DENO else 'node'
 ICON = '/usr/share/icons/hicolor/scalable/apps/mpv.svg'
 FRAME_IMAGE = BASE / 'neotech-frame.png'
 
@@ -86,7 +94,8 @@ class RoundedPlayer(Gtk.Window):
 
         self.video = video
         self.mpv_options = mpv_options
-        self.set_icon_from_file(ICON)
+        if Path(ICON).exists():
+            self.set_icon_from_file(ICON)
         self.process = None
         self.closing = False
         self.runtime = tempfile.TemporaryDirectory(prefix='playlist-mpv-')
@@ -353,7 +362,7 @@ class RoundedPlayer(Gtk.Window):
             f'--input-ipc-server={self.socket_path}', '--keep-open=yes',
             f'--script-opts=ytdl_hook-ytdl_path={YTDLP}',
             '--ytdl-format=bestvideo[height<=720][vcodec!^=av01]+bestaudio/bestvideo[height<=720]+bestaudio/best',
-            '--ytdl-raw-options=js-runtimes=node,remote-components=ejs:github',
+            f'--ytdl-raw-options=js-runtimes={JS_RUNTIME},remote-components=ejs:github',
             '--hwdec=auto-safe',
             '--video-sync=audio',
             '--scale=bilinear', '--dscale=bilinear',

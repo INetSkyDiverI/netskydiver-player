@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 — 25 dicembre 2026
+
+- Script `install.sh` per Arch, Slackware (non ancora provato) e Debian.
+- Uso di Deno o Node.js, in base a quello disponibile.
+- Avvio anche senza l'icona di sistema di mpv; su Wayland passa da XWayland.
+
 ## 1.0.0 — 25 dicembre 2026
 
 Prima versione pubblica.
