@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 25 dicembre 2026
+
+- Finita l'ultima canzone, la playlist riparte dalla prima.
+
 ## 1.1.0 — 25 dicembre 2026
 
 - Script `install.sh` per Arch, Slackware (non ancora provato) e Debian.

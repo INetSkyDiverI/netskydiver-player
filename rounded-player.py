@@ -19,7 +19,7 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('GdkX11', '3.0')
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
 
-__version__ = '1.1.0'
+__version__ = '1.1.1'
 
 BASE = Path(__file__).resolve().parent
 # A yt-dlp placed next to the script wins over the system one.
@@ -359,7 +359,7 @@ class RoundedPlayer(Gtk.Window):
             'mpv', '--force-window=yes', '--osc=no', '--osd-level=0',
             '--panscan=1', '--keepaspect=yes', '--video-unscaled=no',
             '--input-vo-keyboard=no', '--input-cursor=no', '--cursor-autohide=1000', f'--wid={xid}',
-            f'--input-ipc-server={self.socket_path}', '--keep-open=yes',
+            f'--input-ipc-server={self.socket_path}', '--keep-open=yes', '--loop-playlist=inf',
             f'--script-opts=ytdl_hook-ytdl_path={YTDLP}',
             '--ytdl-format=bestvideo[height<=720][vcodec!^=av01]+bestaudio/bestvideo[height<=720]+bestaudio/best',
             f'--ytdl-raw-options=js-runtimes={JS_RUNTIME},remote-components=ejs:github',
