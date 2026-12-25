@@ -1,6 +1,6 @@
 # NetSkyDiver Player
 
-Versione **1.0.0** — player GTK3 per Linux che riproduce una playlist YouTube dentro una cornice futuristica sagomata, usando mpv e yt-dlp.
+Versione **1.1.1** — player GTK3 per Linux che riproduce una playlist YouTube dentro una cornice futuristica sagomata, usando mpv e yt-dlp.
 
 ![NetSkyDiver Player](screenshots/player.png)
 

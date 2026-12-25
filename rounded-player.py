@@ -58,7 +58,7 @@ VIDEO_R, VIDEO_B = max(x for x, _ in VIDEO), max(y for _, y in VIDEO)
 
 class RoundedPlayer(Gtk.Window):
     def __init__(self, mpv_options=()):
-        super().__init__(title='Playlist YouTube -')
+        super().__init__(title='Playlist YouTube')
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
