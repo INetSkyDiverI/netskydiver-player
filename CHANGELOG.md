@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 — 31 dicembre 2026
+
+- Playlist ampliata a 99 brani: Caparezza, Lady Gaga, Sia e Duran Duran.
+
 ## 1.3.1 — 31 dicembre 2026
 
 - Corretto il blocco al passaggio automatico al brano successivo quando `mpv.conf` forza ALSA: il player usa l’uscita PulseAudio/PipeWire.

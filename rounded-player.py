@@ -25,7 +25,7 @@ gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
-__version__ = '1.3.1'
+__version__ = '1.3.2'
 RESAMPLING = getattr(Image, 'Resampling', Image)          # Pillow precedente alla 9.1 (Slackware 15)
 
 BASE = Path(__file__).resolve().parent
