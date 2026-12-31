@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.5 — 1 gennaio 2027
+
+- Playlist ampliata a 113 brani: Shout at the Devil dei Mötley Crüe.
+
 ## 1.3.4 — 1 gennaio 2027
 
 - Playlist ampliata a 112 brani: Mötley Crüe.
