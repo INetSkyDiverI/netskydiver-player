@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 — 31 dicembre 2026
+
+- Corretto il blocco al passaggio automatico al brano successivo quando `mpv.conf` forza ALSA: il player usa l’uscita PulseAudio/PipeWire.
+
 ## 1.3.0 — 31 dicembre 2026
 
 - Brani vicini preparati in anticipo: il cambio brano passa da alcuni secondi a meno di uno.
