@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4 — 1 gennaio 2027
+
+- Playlist ampliata a 112 brani: Mötley Crüe.
+
 ## 1.3.3 — 1 gennaio 2027
 
 - Playlist ampliata a 108 brani: Foo Fighters, Prezioso e Ozzy Osbourne.
