@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3 — 1 gennaio 2027
+
+- Playlist ampliata a 108 brani: Foo Fighters, Prezioso e Ozzy Osbourne.
+
 ## 1.3.2 — 31 dicembre 2026
 
 - Playlist ampliata a 99 brani: Caparezza, Lady Gaga, Sia e Duran Duran.
