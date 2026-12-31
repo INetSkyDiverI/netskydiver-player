@@ -7,6 +7,9 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
+import time
+from urllib.parse import parse_qs, urlparse
 
 # Window shapes and mpv embedding need X11: on a Wayland desktop use XWayland.
 os.environ['GDK_BACKEND'] = 'x11'
@@ -22,7 +25,7 @@ gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
-__version__ = '1.2.1'
+__version__ = '1.3.0'
 RESAMPLING = getattr(Image, 'Resampling', Image)          # Pillow precedente alla 9.1 (Slackware 15)
 
 BASE = Path(__file__).resolve().parent
@@ -48,12 +51,124 @@ VIDEO = (
 )
 BUTTONS = {
     'close': (798, 13, 828, 41),
+    'first': (287, 422, 339, 456),
     'prev': (345, 422, 397, 456),
     'pause': (403, 420, 447, 458),
     'next': (453, 422, 505, 456),
+    'last': (511, 422, 563, 456),
     'mute': (706, 423, 748, 455),
     'full': (756, 423, 798, 455),
 }
+
+
+FORMAT = 'bestvideo[height<=720][vcodec!^=av01]+bestaudio/bestvideo[height<=720]+bestaudio/best'
+CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'rounded-player' / 'brani.json'
+
+# Script per mpv: se il brano è già stato preparato apre subito i flussi, senza richiamare yt-dlp.
+LOADER = r"""
+local utils = require 'mp.utils'
+local cache = mp.get_opt('brani-cache')
+local tries = {}
+mp.add_hook('on_load', 9, function()
+    local url = mp.get_property('stream-open-filename')
+    -- dopo un rifiuto si salta la memoria e si chiede a yt-dlp un indirizzo nuovo
+    local file = not tries[url] and io.open(cache, 'r')
+    if not file then return end
+    local data = utils.parse_json(file:read('*a'))
+    file:close()
+    local item = data and data[url]
+    if not item or item.expire < os.time() + 600 then return end
+    mp.set_property('stream-open-filename', item.video)
+    if item.audio then mp.set_property_native('file-local-options/audio-files', {item.audio}) end
+    mp.set_property('file-local-options/force-media-title', item.title)
+    if item.agent then mp.set_property('file-local-options/user-agent', item.agent) end
+end)
+mp.register_event('end-file', function(event)          -- brano non partito: si riprova
+    if event.reason ~= 'error' then return end
+    for index, entry in ipairs(mp.get_property_native('playlist') or {}) do
+        if entry.id == event.playlist_entry_id then
+            local n = (tries[entry.filename] or 0) + 1
+            tries[entry.filename] = n
+            if n <= 3 then mp.commandv('playlist-play-index', index - 1) end
+        end
+    end
+end)
+mp.register_event('playback-restart', function() tries = {} end)
+"""
+
+
+class Prefetcher(threading.Thread):
+    """Chiede a yt-dlp, in sottofondo, gli indirizzi dei brani che probabilmente verranno dopo."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.wanted = []
+        self.wake = threading.Event()
+        self.failed = set()
+        try:
+            self.items = json.loads(CACHE.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            self.items = {}
+
+    def want(self, urls):
+        if urls != self.wanted:
+            self.wanted = urls
+            self.wake.set()
+
+    def fresh(self, url):
+        return url in self.items and self.items[url]['expire'] > time.time() + 900
+
+    @staticmethod
+    def accepted(stream):
+        """YouTube ogni tanto dà un indirizzo che poi rifiuta: lo si apre come farà mpv (con ffmpeg)."""
+        if not shutil.which('ffprobe'):
+            return True
+        agent = stream.get('http_headers', {}).get('User-Agent')
+        probe = ['ffprobe', '-v', 'error', *(['-user_agent', agent] if agent else []),
+                 '-show_entries', 'format=format_name', stream['url']]
+        return subprocess.run(probe, capture_output=True, timeout=30).returncode == 0
+
+    def resolve(self, url):
+        command = [str(YTDLP), '--js-runtimes', JS_RUNTIME, '--remote-components', 'ejs:github',
+                   '--no-playlist', '-f', FORMAT, '-J', url]
+        for _attempt in range(4):
+            out = subprocess.run(command, capture_output=True, timeout=60, check=True).stdout
+            info = json.loads(out)
+            streams = info.get('requested_formats') or [info]
+            if all(map(self.accepted, streams)):
+                break
+        else:
+            raise ValueError('indirizzo sempre rifiutato')
+        address = streams[0]['url']
+        expire = parse_qs(urlparse(address).query).get('expire')
+        return {
+            'video': address,
+            'audio': streams[1]['url'] if len(streams) > 1 else None,
+            'agent': streams[0].get('http_headers', {}).get('User-Agent'),
+            'title': info.get('title') or url,
+            'expire': int(expire[0]) if expire else int(time.time()) + 3600,
+        }
+
+    def save(self):
+        self.items = {u: i for u, i in self.items.items() if i['expire'] > time.time()}
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        partial = CACHE.with_suffix('.tmp')
+        partial.write_text(json.dumps(self.items), encoding='utf-8')
+        partial.replace(CACHE)
+
+    def run(self):
+        while True:
+            self.wake.wait()
+            self.wake.clear()
+            while True:
+                url = next((u for u in self.wanted if not self.fresh(u) and u not in self.failed), None)
+                if url is None:
+                    break
+                try:
+                    self.items[url] = self.resolve(url)
+                    self.save()
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                    self.failed.add(url)          # video non disponibile: ci penserà mpv
 
 
 def orion_frame(width,height,rgb):
@@ -169,6 +284,8 @@ class RoundedPlayer(Gtk.Window):
         self.paused = False
         self.muted = False
         self.track = ''
+        self.loading = False
+        self.prefetch = Prefetcher()
         self.hover = self.held_button = None
         self.panel = to_cairo(orion_frame(_WIDTH, _HEIGHT, ICE))
         self.backdrop = None
@@ -332,6 +449,8 @@ class RoundedPlayer(Gtk.Window):
         count = self.command('get_property', 'playlist-count')
         if isinstance(position, int) and position >= 0 and count:
             self.write(cr, 40, 431, f'BRANO {position + 1} / {count}', 14, ICE, 200, mono=True)
+        if self.loading:
+            self.write(cr, 200, 431, 'CARICO…', 14, AQUA, 130, mono=True)
         for name in BUTTONS:
             self.draw_button(cr, name)
         return False
@@ -393,6 +512,12 @@ class RoundedPlayer(Gtk.Window):
             d = 1 if name == 'next' else -1
             triangle(-3 * d, d)
             cr.rectangle(7 * d - 1.5, -7, 3, 14)
+            cr.fill()
+        elif name in ('first', 'last'):            # doppia freccia contro la barra
+            d = 1 if name == 'last' else -1
+            triangle(-8 * d, d, 6)
+            triangle(1 * d, d, 6)
+            cr.rectangle(10 * d - 1.5, -7, 3, 14)
             cr.fill()
         elif name == 'pause':
             if self.paused:
@@ -456,10 +581,12 @@ class RoundedPlayer(Gtk.Window):
         if name == 'close':
             self.close()
             return True
-        if name == 'prev':
-            self.command('playlist-prev', 'weak')
+        if name in ('first', 'last'):
+            self.jump(name == 'last')
+        elif name == 'prev':
+            self.skip('playlist-prev')
         elif name == 'next':
-            self.command('playlist-next', 'weak')
+            self.skip('playlist-next')
         elif name == 'pause':
             self.command('cycle', 'pause')
         elif name == 'mute':
@@ -509,15 +636,53 @@ class RoundedPlayer(Gtk.Window):
 
     # ------------------------------------------------------------------ player
 
+    def skip(self, direction):
+        """Cambia brano e mostra subito il nuovo titolo, senza aspettare il controllo periodico."""
+        self.command(direction, 'weak')
+        GLib.timeout_add(60, self._show_track)
+
+    def jump(self, last):
+        """Primo o ultimo brano della playlist."""
+        count = self.command('get_property', 'playlist-count')
+        if count:
+            self.command('playlist-play-index', count - 1 if last else 0)
+            GLib.timeout_add(60, self._show_track)
+
+    def _show_track(self):
+        position = self.command('get_property', 'playlist-pos')
+        if not isinstance(position, int) or position < 0:
+            return False
+        self.loading = self.command('get_property', 'duration') is None
+        name = self.command('get_property', f'playlist/{position}/title')
+        title = name if self.loading else self.command('get_property', 'media-title')
+        if title and title != self.get_title():
+            self.set_title(title)
+        self.track = position
+        self.frame.queue_draw()
+        return False
+
+    def neighbours(self, position):
+        """Prossimo, precedente, quello dopo, brano in corso (per la riapertura), primo e ultimo."""
+        count = self.command('get_property', 'playlist-count')
+        if not isinstance(position, int) or position < 0 or not count:
+            return []
+        indexes = [(position + 1) % count, (position - 1) % count, (position + 2) % count, position, 0, count - 1]
+        urls = [self.command('get_property', f'playlist/{i}/filename') for i in dict.fromkeys(indexes)]
+        return [u for u in urls if u and u.startswith('http')]
+
     def start_player(self):
         xid = self.video.get_window().get_xid()
+        loader = Path(self.runtime.name) / 'brani.lua'
+        loader.write_text(LOADER, encoding='utf-8')
+        self.prefetch.start()
         args = [
             'mpv', '--force-window=yes', '--osc=no', '--osd-level=0',
             '--panscan=1', '--keepaspect=yes', '--video-unscaled=no',
             '--input-vo-keyboard=no', '--input-cursor=no', '--cursor-autohide=1000', f'--wid={xid}',
             f'--input-ipc-server={self.socket_path}', '--keep-open=yes', '--loop-playlist=inf',
-            f'--script-opts=ytdl_hook-ytdl_path={YTDLP}',
-            '--ytdl-format=bestvideo[height<=720][vcodec!^=av01]+bestaudio/bestvideo[height<=720]+bestaudio/best',
+            f'--script={loader}',
+            f'--script-opts=ytdl_hook-ytdl_path={YTDLP},ytdl_hook-try_ytdl_first=yes,ytdl_hook-exclude=googlevideo%.com,brani-cache={CACHE}',
+            f'--ytdl-format={FORMAT}',
             f'--ytdl-raw-options=js-runtimes={JS_RUNTIME},remote-components=ejs:github',
             '--hwdec=auto-safe',
             '--video-sync=audio',
@@ -552,6 +717,15 @@ class RoundedPlayer(Gtk.Window):
         title = self.command('get_property', 'media-title')
         position = self.command('get_property', 'playlist-pos')
         changed = self.load_backdrop()
+        loading = self.command('get_property', 'duration') is None
+        if loading:
+            title = self.command('get_property', f'playlist/{position}/title') or title
+        else:
+            # si preparano i vicini solo quando il brano in corso è partito
+            self.prefetch.want(self.neighbours(position))
+        if loading != self.loading:
+            self.loading = loading
+            changed = True
         if title and title != self.get_title():
             self.set_title(title)
             changed = True
@@ -581,10 +755,12 @@ class RoundedPlayer(Gtk.Window):
             self.command('seek', 5)
         elif key == 'Left':
             self.command('seek', -5)
+        elif key in ('Home', 'End'):
+            self.jump(key == 'End')
         elif key in ('n', 'N'):
-            self.command('playlist-next', 'weak')
+            self.skip('playlist-next')
         elif key in ('p', 'P'):
-            self.command('playlist-prev', 'weak')
+            self.skip('playlist-prev')
         elif key == 'Up':
             self.command('add', 'volume', 5)
         elif key == 'Down':

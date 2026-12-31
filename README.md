@@ -1,6 +1,6 @@
 # NetSkyDiver Player
 
-Versione **1.2.1** — player GTK3 per Linux che riproduce una playlist YouTube in una cornice effetto vetro, la stessa dei riquadri di [NetSkyDiver ORION](https://github.com/INetSkyDiverI/ORION-Desktop-System), usando mpv e yt-dlp.
+Versione **1.3.0** — player GTK3 per Linux che riproduce una playlist YouTube in una cornice effetto vetro, la stessa dei riquadri di [NetSkyDiver ORION](https://github.com/INetSkyDiverI/ORION-Desktop-System), usando mpv e yt-dlp.
 
 ![NetSkyDiver Player](screenshots/player.png)
 
@@ -29,14 +29,19 @@ Serve **X11**; su un desktop Wayland il player passa da XWayland.
 | ← → | Indietro / avanti di 5 secondi |
 | ↑ ↓ | Volume |
 | N / P | Brano successivo / precedente |
+| Home / Fine | Primo / ultimo brano |
 | M | Muto |
 | F | Schermo intero |
 | Esc | Esce dallo schermo intero, oppure chiude |
 | Q | Chiude |
 
-Sulla cornice ci sono i pulsanti **precedente**, **pausa/riprendi**, **successivo**, **muto**, **schermo intero** e **chiudi**, con il titolo e il numero del brano. Se è installato ORION, dietro il vetro si vede il suo sfondo sfocato.
+Sulla cornice ci sono i pulsanti **primo brano**, **precedente**, **pausa/riprendi**, **successivo**, **ultimo brano**, **muto**, **schermo intero** e **chiudi**, con il titolo e il numero del brano. Se è installato ORION, dietro il vetro si vede il suo sfondo sfocato.
 
 La finestra si sposta trascinando la cornice.
+
+## Cambio brano rapido
+
+Mentre ascolti, il player prepara in sottofondo i brani vicini, il primo e l'ultimo: quando sono pronti partono quasi subito. Gli indirizzi preparati vengono controllati con `ffprobe` (arriva con ffmpeg) e conservati in `~/.cache/rounded-player/` finché non scadono. Se YouTube ne rifiuta uno, il player riprova da solo.
 
 ## Personalizzazione
 

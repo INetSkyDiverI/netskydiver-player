@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — 31 dicembre 2026
+
+- Brani vicini preparati in anticipo: il cambio brano passa da alcuni secondi a meno di uno.
+- Nuovi tentativi automatici quando YouTube rifiuta un indirizzo.
+- Pulsanti primo e ultimo brano (tasti Home e Fine).
+- Titolo mostrato subito, con la scritta «CARICO…».
+- Corretto l'indirizzo di un brano nella playlist.
+
 ## 1.2.1 — 31 dicembre 2026
 
 - L’audio passa dal sistema audio condiviso: il player non blocca più la scheda agli altri programmi, anche se `mpv.conf` forza ALSA.
