@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 — 31 dicembre 2026
+
+- L’audio passa dal sistema audio condiviso: il player non blocca più la scheda agli altri programmi, anche se `mpv.conf` forza ALSA.
+- Playlist ampliata a 89 brani.
+
 ## 1.2.0 — 31 dicembre 2026
 
 - Nuova cornice effetto vetro, uguale ai riquadri di NetSkyDiver ORION.

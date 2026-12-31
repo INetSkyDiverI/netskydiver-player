@@ -1,6 +1,6 @@
 # NetSkyDiver Player
 
-Versione **1.2.0** — player GTK3 per Linux che riproduce una playlist YouTube in una cornice effetto vetro, la stessa dei riquadri di [NetSkyDiver ORION](https://github.com/INetSkyDiverI/ORION-Desktop-System), usando mpv e yt-dlp.
+Versione **1.2.1** — player GTK3 per Linux che riproduce una playlist YouTube in una cornice effetto vetro, la stessa dei riquadri di [NetSkyDiver ORION](https://github.com/INetSkyDiverI/ORION-Desktop-System), usando mpv e yt-dlp.
 
 ![NetSkyDiver Player](screenshots/player.png)
 

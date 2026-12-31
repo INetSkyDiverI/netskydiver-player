@@ -22,7 +22,7 @@ gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
-__version__ = '1.2.0'
+__version__ = '1.2.1'
 RESAMPLING = getattr(Image, 'Resampling', Image)          # Pillow precedente alla 9.1 (Slackware 15)
 
 BASE = Path(__file__).resolve().parent
@@ -521,6 +521,7 @@ class RoundedPlayer(Gtk.Window):
             f'--ytdl-raw-options=js-runtimes={JS_RUNTIME},remote-components=ejs:github',
             '--hwdec=auto-safe',
             '--video-sync=audio',
+            '--audio-device=auto',                  # passa da PipeWire/Pulse: non blocca la scheda agli altri
             '--scale=bilinear', '--dscale=bilinear',
             '--demuxer-max-bytes=50MiB', '--demuxer-max-back-bytes=5MiB',
             f'--playlist={BASE / "Best of.m3u"}',
