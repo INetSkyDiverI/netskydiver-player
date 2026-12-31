@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 31 dicembre 2026
+
+- Nuova cornice effetto vetro, uguale ai riquadri di NetSkyDiver ORION.
+- Nuovi pulsanti disegnati, con muto e schermo intero; titolo e numero del brano sempre visibili.
+- La finestra si apre nella nuova posizione predefinita.
+- Serve Pillow (aggiunto a `install.sh`).
+
 ## 1.1.1 — 25 dicembre 2026
 
 - Finita l'ultima canzone, la playlist riparte dalla prima.

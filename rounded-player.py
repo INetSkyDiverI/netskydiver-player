@@ -17,9 +17,13 @@ import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 gi.require_version('GdkX11', '3.0')
-from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
+gi.require_version('Pango', '1.0')
+gi.require_version('PangoCairo', '1.0')
+from gi.repository import Gdk, GdkX11, GLib, Gtk, Pango, PangoCairo
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
-__version__ = '1.1.1'
+__version__ = '1.2.0'
+RESAMPLING = getattr(Image, 'Resampling', Image)          # Pillow precedente alla 9.1 (Slackware 15)
 
 BASE = Path(__file__).resolve().parent
 # A yt-dlp placed next to the script wins over the system one.
@@ -28,32 +32,125 @@ YTDLP = BASE / 'yt-dlp' if (BASE / 'yt-dlp').exists() else shutil.which('yt-dlp'
 DENO = str(BASE / 'deno') if (BASE / 'deno').exists() else shutil.which('deno')
 JS_RUNTIME = f'deno:{DENO}' if DENO else 'node'
 ICON = '/usr/share/icons/hicolor/scalable/apps/mpv.svg'
-FRAME_IMAGE = BASE / 'neotech-frame.png'
+# Se è installato ORION, dietro il vetro si vede il suo sfondo sfocato, come nei riquadri dell'HUD.
+ORION_WALLPAPERS = Path.home() / 'ORION-Desktop-System' / 'assets' / 'graphics'
 
-_FADE_IN_STEP  = 0.10
-_FADE_OUT_STEP = 0.055
-_HOLD_MS       = 4000
-_WIDTH         = 850
+POSITION = (831, 240)          # dove si apre la finestra
+_WIDTH, _HEIGHT = 850, 470
+ICE, SKY, INK, AQUA = (185, 209, 229), (135, 198, 255), (246, 249, 250), (100, 236, 255)
 
-# All coordinates below are pixels of neotech-frame.png (1672x941).
-CROP_X, CROP_Y, CROP_W, CROP_H = 22, 45, 1629, 857
-OUTLINE = (
-    (93, 45), (1598, 45), (1651, 98), (1651, 793), (1552, 893), (1165, 893),
-    (1146, 902), (530, 902), (510, 893), (119, 893), (22, 793), (22, 115),
-)
+# area video: rettangolo con gli angoli smussati dentro la cornice
+VIDEO_X, VIDEO_Y, VIDEO_R, VIDEO_B = 14, 46, 836, 414
+_C = 14
 VIDEO = (
-    (114, 82), (1473, 82), (1537, 148), (1617, 148), (1617, 738), (1562, 791),
-    (1142, 791), (1128, 779), (546, 779), (534, 791), (105, 791), (56, 741),
-    (56, 141),
+    (VIDEO_X + _C, VIDEO_Y), (VIDEO_R - _C, VIDEO_Y), (VIDEO_R, VIDEO_Y + _C), (VIDEO_R, VIDEO_B - _C),
+    (VIDEO_R - _C, VIDEO_B), (VIDEO_X + _C, VIDEO_B), (VIDEO_X, VIDEO_B - _C), (VIDEO_X, VIDEO_Y + _C),
 )
 BUTTONS = {
-    'close': (1486, 58, 1632, 136),
-    'prev':  (560, 795, 745, 885),
-    'pause': (745, 795, 930, 885),
-    'next':  (930, 795, 1115, 885),
+    'close': (798, 13, 828, 41),
+    'prev': (345, 422, 397, 456),
+    'pause': (403, 420, 447, 458),
+    'next': (453, 422, 505, 456),
+    'mute': (706, 423, 748, 455),
+    'full': (756, 423, 798, 455),
 }
-VIDEO_X, VIDEO_Y = min(x for x, _ in VIDEO), min(y for _, y in VIDEO)
-VIDEO_R, VIDEO_B = max(x for x, _ in VIDEO), max(y for _, y in VIDEO)
+
+
+def orion_frame(width,height,rgb):
+    """Vetro sfaccettato con riflessi con contorno luminoso: alone, doppia linea e angoli rifiniti."""
+    S=3                                            # disegno ingrandito, poi ridotto: linee nitide
+    accent=(*rgb,255)
+    bright=tuple(round(c+(255-c)*.65) for c in rgb)
+
+    def octagon(inset=0):
+        pts=[(4,35),(35,4),(width-24,4),(width-4,24),(width-4,height-35),(width-35,height-4),(23,height-4),(4,height-23)]
+        k=.414
+        move=[(1,k),(k,1),(-k,1),(-1,k),(-1,-k),(-k,-1),(k,-1),(1,-k)]
+        return [((x+mx*inset)*S,(y+my*inset)*S) for (x,y),(mx,my) in zip(pts,move)]
+
+    size=(width*S,height*S)
+    mask=Image.new('L',size); ImageDraw.Draw(mask).polygon(octagon(),fill=255)
+    # lastra trasparente: tinta leggera, lo sfondo sfocato dietro fa il vetro
+    gradient=Image.new('RGBA',size); gd=ImageDraw.Draw(gradient)
+    for x in range(width):
+        ratio=x/(width-1)
+        tint=0.10+0.08*ratio
+        color=tuple(round(6*(1-tint)+channel*tint) for channel in rgb)
+        gd.rectangle((x*S,0,x*S+S-1,size[1]),fill=(*color,round(142-30*ratio)))
+    gradient.putalpha(ImageChops.multiply(gradient.getchannel('A'),mask))
+    panel=Image.new('RGBA',size)
+    panel.alpha_composite(gradient)
+    # riflessi morbidi, senza linee: luce dall'alto, chiarore nell'angolo e bordo che rifrange
+    shine=Image.new('L',size,0); sd=ImageDraw.Draw(shine)
+    top=max(1,round(height*.55))
+    for y in range(top):
+        sd.rectangle((0,y*S,size[0],y*S+S-1),fill=round(40*(1-y/top)**2))
+    for y in range(height-30,height):
+        sd.rectangle((0,y*S,size[0],y*S+S-1),fill=round(18*((y-height+30)/30)**2))
+    spot=Image.new('L',size,0)
+    ImageDraw.Draw(spot).ellipse((-width*.20*S,-height*.55*S,width*.55*S,height*.42*S),fill=30)
+    shine=ImageChops.add(shine,spot.filter(ImageFilter.GaussianBlur(min(width,height)*.14*S)))
+    rim=Image.new('L',size,0); rd=ImageDraw.Draw(rim)
+    edge=octagon(3)
+    rd.line([*edge,edge[0],edge[1]],fill=62,width=7*S,joint='curve')
+    shine=ImageChops.add(shine,rim.filter(ImageFilter.GaussianBlur(5*S)))
+    # grana finissima del vetro smerigliato
+    grain=Image.effect_noise((width,height),22).resize(size,RESAMPLING.NEAREST).point(lambda v:max(0,v-128)//6)
+    shine=ImageChops.add(shine,grain)
+    white=Image.new('RGBA',size,(235,248,255,0)); white.putalpha(ImageChops.multiply(shine,mask))
+    panel.alpha_composite(white)
+    glow=Image.new('RGBA',size); gl=ImageDraw.Draw(glow)
+    gl.ellipse(((width-263)*S,43*S,(width-32)*S,(height-22)*S),fill=(*rgb,40))
+    glow=glow.filter(ImageFilter.GaussianBlur(38*S));glow.putalpha(ImageChops.multiply(glow.getchannel('A'),mask));panel.alpha_composite(glow)
+
+    def trace(draw,points,fill,w):
+        draw.line([*points,points[1]],fill=fill,width=round(w*S),joint='curve')
+
+    ring=octagon()+[octagon()[0]]
+    corners=[[(5,80),(5,35),(35,5),(225,5)],
+             [(width-205,height-5),(width-35,height-5),(width-5,height-35),(width-5,height-81)]]
+    corners=[[(x*S,y*S) for x,y in path] for path in corners]
+    # alone: una luce morbida attorno a tutto il bordo, più forte sugli angoli
+    light=Image.new('RGBA',size,(*rgb,0)); ld=ImageDraw.Draw(light)
+    trace(ld,ring,(*rgb,115),3)
+    for path in corners: ld.line(path,fill=(*rgb,215),width=5*S,joint='curve')
+    panel.alpha_composite(light.filter(ImageFilter.GaussianBlur(2.5*S)))
+    d=ImageDraw.Draw(panel)
+    d.line(octagon(2.4)[:4],fill=(255,255,255,65),width=round(.6*S),joint='curve')      # spigolo del vetro illuminato
+    trace(d,ring,(*rgb,205),.8)                                   # linea esterna
+    trace(d,octagon(6)+[octagon(6)[0]],(*rgb,65),.5)               # filo interno
+    for path in corners:                                           # angoli con anima chiara
+        d.line(path,fill=accent,width=2*S,joint='curve')
+        d.line(path,fill=(*bright,255),width=round(.7*S),joint='curve')
+        for x,y in (path[0],path[-1]):
+            d.ellipse((x-2.1*S,y-2.1*S,x+2.1*S,y+2.1*S),fill=(*bright,255))
+    # tacche sugli altri due angoli
+    for path in ([(width-62,9),(width-26,9),(width-9,26),(width-9,62)],[(9,height-60),(9,height-25),(25,height-9),(60,height-9)]):
+        d.line([(x*S,y*S) for x,y in path],fill=(*bright,165),width=S,joint='curve')
+    d.line([(25*S,(height-13)*S),(min(465,width-36)*S,(height-13)*S)],fill=(*rgb,100),width=S)
+    d.line([(34*S,16*S),(228*S,16*S)],fill=(*rgb,75),width=S)
+    return panel.resize((width,height),RESAMPLING.LANCZOS)
+
+
+def to_cairo(image):
+    """Immagine PIL -> superficie cairo (con i dati da tenere in vita)."""
+    data = bytearray(image.convert('RGBA').convert('RGBa').tobytes('raw', 'BGRa'))
+    w, h = image.size
+    return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, w, h, w * 4), data
+
+
+def wallpaper_file(width, height):
+    found = [p for slot in ('first', 'second') for p in ORION_WALLPAPERS.glob(f'{slot}-{width}x{height}.jpg')]
+    return max(found, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def blurred(path):
+    with Image.open(path) as source:
+        size = source.size
+        small = source.convert('RGB').resize((size[0] // 4, size[1] // 4), RESAMPLING.BILINEAR)
+    soft = small.filter(ImageFilter.GaussianBlur(4))
+    soft = ImageEnhance.Color(ImageEnhance.Brightness(soft).enhance(1.12)).enhance(1.25)
+    return to_cairo(soft.resize(size, RESAMPLING.BICUBIC))
 
 
 class RoundedPlayer(Gtk.Window):
@@ -63,14 +160,20 @@ class RoundedPlayer(Gtk.Window):
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
         self.base_width = min(_WIDTH, area.width)
-        self.base_height = round(self.base_width * CROP_H / CROP_W)
+        self.base_height = _HEIGHT
         self.set_default_size(self.base_width, self.base_height)
         self.set_decorated(False)
         self.fullscreened = False
-        self.move(898, 140)
+        self.move(*POSITION)
 
-        self.image = GdkPixbuf.Pixbuf.new_from_file(str(FRAME_IMAGE))
         self.paused = False
+        self.muted = False
+        self.track = ''
+        self.hover = self.held_button = None
+        self.panel = to_cairo(orion_frame(_WIDTH, _HEIGHT, ICE))
+        self.backdrop = None
+        self.backdrop_key = None
+        self.load_backdrop()
 
         css = Gtk.CssProvider()
         css.load_from_data(b'.technology-window, .video { background-color: #000; }')
@@ -80,10 +183,13 @@ class RoundedPlayer(Gtk.Window):
 
         overlay = Gtk.Overlay()
         self.frame = Gtk.DrawingArea()
-        self.frame.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.frame.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+                              | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.frame.connect('draw', self.draw_frame)
         self.frame.connect('button-press-event', self.frame_pressed)
+        self.frame.connect('button-release-event', self.frame_released)
         self.frame.connect('motion-notify-event', self.frame_motion)
+        self.frame.connect('leave-notify-event', self.frame_left)
         overlay.add(self.frame)
         video = Gtk.DrawingArea()
         video.get_style_context().add_class('video')
@@ -103,10 +209,7 @@ class RoundedPlayer(Gtk.Window):
         self.connect('key-press-event', self.key_pressed)
         self.connect('destroy', self.shutdown)
         self.connect('window-state-event', self.window_state)
-
-        self._title_win, self._title_label = self._build_title_popup()
-        self._fade_phase = 'idle'
-        self._title_timer_id = None
+        self.connect('configure-event', self.moved)
 
         self.layout_video()
         self.show_all()
@@ -116,34 +219,29 @@ class RoundedPlayer(Gtk.Window):
 
     # ------------------------------------------------------------------ frame geometry
 
-    def scale_factors(self):
-        return self.base_width / CROP_W, self.base_height / CROP_H
-
     def polygon_region(self, points, origin_x, origin_y, width, height):
-        sx, sy = self.scale_factors()
         surface = cairo.ImageSurface(cairo.FORMAT_A1, width, height)
         cr = cairo.Context(surface)
         cr.set_antialias(cairo.ANTIALIAS_NONE)
         for x, y in points:
-            cr.line_to((x - origin_x) * sx, (y - origin_y) * sy)
+            cr.line_to(x - origin_x, y - origin_y)
         cr.close_path()
         cr.fill()
         surface.flush()
         return Gdk.cairo_region_create_from_surface(surface)
 
+    def outline(self):
+        w, h = self.base_width, self.base_height
+        return ((1, 34), (34, 1), (w - 23, 1), (w - 1, 23), (w - 1, h - 34), (w - 34, h - 1), (22, h - 1), (1, h - 22))
+
     def layout_video(self):
-        sx, sy = self.scale_factors()
         margins = (0, 0, 0, 0)
         if not self.fullscreened:
-            margins = (
-                round((VIDEO_X - CROP_X) * sx), round((VIDEO_Y - CROP_Y) * sy),
-                round((CROP_X + CROP_W - VIDEO_R) * sx), round((CROP_Y + CROP_H - VIDEO_B) * sy),
-            )
-        video = self.video
-        video.set_margin_start(margins[0])
-        video.set_margin_top(margins[1])
-        video.set_margin_end(margins[2])
-        video.set_margin_bottom(margins[3])
+            margins = (VIDEO_X, VIDEO_Y, self.base_width - VIDEO_R, self.base_height - VIDEO_B)
+        self.video.set_margin_start(margins[0])
+        self.video.set_margin_top(margins[1])
+        self.video.set_margin_end(margins[2])
+        self.video.set_margin_bottom(margins[3])
 
     def update_shapes(self):
         window = self.get_window()
@@ -151,7 +249,7 @@ class RoundedPlayer(Gtk.Window):
             return
         region = None
         if not self.fullscreened:
-            region = self.polygon_region(OUTLINE, CROP_X, CROP_Y, self.base_width, self.base_height)
+            region = self.polygon_region(self.outline(), 0, 0, self.base_width, self.base_height)
         window.shape_combine_region(region, 0, 0)
         width, height = self.get_size()
         window.input_shape_combine_region(
@@ -173,41 +271,165 @@ class RoundedPlayer(Gtk.Window):
             parent.ensure_native()
             parent.shape_combine_region(region, 0, 0)
 
+    # ------------------------------------------------------------------ disegno
+
+    def load_backdrop(self):
+        screen = Gdk.Screen.get_default()
+        path = wallpaper_file(screen.get_width(), screen.get_height())
+        key = (path, path.stat().st_mtime) if path else None
+        if key != self.backdrop_key:
+            self.backdrop_key = key
+            try:
+                self.backdrop = blurred(path) if path else None
+            except OSError:
+                self.backdrop = None
+            return True
+        return False
+
+    def moved(self, *_args):
+        self.frame.queue_draw()            # il vetro segue lo sfondo sotto la finestra
+        return False
+
+    def write(self, cr, x, y, value, size, color, width, mono=False, center=False):
+        layout = PangoCairo.create_layout(cr)
+        font = Pango.FontDescription('JetBrains Mono Bold' if mono else 'Noto Sans Display Semi-Condensed Bold')
+        font.set_absolute_size(size * Pango.SCALE)
+        layout.set_font_description(font)
+        layout.set_text(value, -1)
+        layout.set_width(int(width * Pango.SCALE))
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+        if center:
+            x -= layout.get_pixel_size()[0] / 2
+        cr.set_source_rgb(*(c / 255 for c in color))
+        cr.move_to(x, y)
+        PangoCairo.show_layout(cr, layout)
+
     def draw_frame(self, _widget, cr):
         if self.fullscreened:
             cr.set_source_rgb(0, 0, 0)
             cr.paint()
             return False
-        sx, sy = self.scale_factors()
-        cr.scale(sx, sy)
-        cr.translate(-CROP_X, -CROP_Y)
-        Gdk.cairo_set_source_pixbuf(cr, self.image, 0, 0)
-        cr.get_source().set_filter(cairo.FILTER_BEST)
+        cr.set_source_rgb(0.03, 0.05, 0.08)
         cr.paint()
-        if self.paused:
-            # Replace the pause bars with a play triangle, using the clean panel beside them.
-            cr.save()
-            cr.rectangle(812, 808, 54, 66)
-            cr.clip()
-            Gdk.cairo_set_source_pixbuf(cr, self.image, 56, 0)
+        if self.backdrop:
+            x, y = self.get_position()
+            cr.set_source_surface(self.backdrop[0], -x, -y)
             cr.paint()
-            cr.restore()
-            cr.set_source_rgb(0.97, 0.97, 0.97)
-            cr.set_line_join(cairo.LINE_JOIN_ROUND)
-            cr.set_line_width(5)
-            cr.move_to(821, 818)
-            cr.line_to(860, 840.5)
-            cr.line_to(821, 863)
+        cr.set_source_surface(self.panel[0], 0, 0)
+        cr.paint()
+        # bordo sottile attorno al video, con gli angoli in evidenza
+        for width, alpha in ((5, .14), (1.2, .85)):
+            cr.new_path()
+            for px, py in VIDEO:
+                cr.line_to(px, py)
             cr.close_path()
-            cr.fill_preserve()
+            cr.set_source_rgba(*(c / 255 for c in ICE), alpha)
+            cr.set_line_width(width)
             cr.stroke()
+        self.write(cr, 40, 19, 'PLAYER', 18, SKY, 90, mono=True)
+        self.write(cr, 128, 19, self.get_title() or '', 18, INK, 650)
+        position = self.command('get_property', 'playlist-pos')
+        count = self.command('get_property', 'playlist-count')
+        if isinstance(position, int) and position >= 0 and count:
+            self.write(cr, 40, 431, f'BRANO {position + 1} / {count}', 14, ICE, 200, mono=True)
+        for name in BUTTONS:
+            self.draw_button(cr, name)
         return False
+
+    def draw_button(self, cr, name):
+        left, top, right, bottom = BUTTONS[name]
+        w, h = right - left, bottom - top
+        cx, cy = left + w / 2, top + h / 2
+        hover, held = self.hover == name, self.held_button == name
+        tint = (255, 110, 120) if name == 'close' else AQUA if name == 'pause' else ICE
+
+        def shape():
+            cut = 9
+            cr.new_path()
+            for point in ((left + cut, top), (right - cut, top), (right, top + cut), (right, bottom - cut),
+                          (right - cut, bottom), (left + cut, bottom), (left, bottom - cut), (left, top + cut)):
+                cr.line_to(*point)
+            cr.close_path()
+
+        color = [c / 255 for c in tint]
+        if hover or held:                       # alone al passaggio del puntatore
+            shape()
+            cr.set_source_rgba(*color, .28)
+            cr.set_line_width(7)
+            cr.stroke()
+        shape()
+        gloss = cairo.LinearGradient(0, top, 0, bottom)
+        gloss.add_color_stop_rgba(0, 1, 1, 1, .08 if held else .22)
+        gloss.add_color_stop_rgba(.5, 1, 1, 1, .05)
+        gloss.add_color_stop_rgba(1, *color, .30 if held else .12)
+        cr.set_source_rgba(.02, .05, .09, .55)
+        cr.fill_preserve()
+        cr.set_source(gloss)
+        cr.fill_preserve()
+        cr.set_source_rgba(*color, 1 if hover or held else .7)
+        cr.set_line_width(1.2)
+        cr.stroke()
+
+        cr.save()
+        cr.translate(cx, cy + (1 if held else 0))
+        cr.set_source_rgb(*(c / 255 for c in (INK if not hover else tint)))
+        cr.set_line_width(2.2)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+
+        def triangle(x, direction, size=7):
+            cr.move_to(x - size * .7 * direction, -size)
+            cr.line_to(x + size * .8 * direction, 0)
+            cr.line_to(x - size * .7 * direction, size)
+            cr.close_path()
+            cr.fill()
+
+        if name == 'close':
+            for dx in (-1, 1):
+                cr.move_to(-6 * dx, -6)
+                cr.line_to(6 * dx, 6)
+            cr.stroke()
+        elif name in ('prev', 'next'):
+            d = 1 if name == 'next' else -1
+            triangle(-3 * d, d)
+            cr.rectangle(7 * d - 1.5, -7, 3, 14)
+            cr.fill()
+        elif name == 'pause':
+            if self.paused:
+                triangle(1, 1, 9)
+            else:
+                cr.rectangle(-7, -9, 5, 18)
+                cr.rectangle(2, -9, 5, 18)
+                cr.fill()
+        elif name == 'mute':
+            for point in ((-9, -3), (-5, -3), (0, -8), (0, 8), (-5, 3), (-9, 3)):
+                cr.line_to(*point)
+            cr.close_path()
+            cr.fill()
+            if self.muted:
+                for dx in (-1, 1):
+                    cr.move_to(7 - 4 * dx, -4)
+                    cr.line_to(7 + 4 * dx, 4)
+                cr.stroke()
+            else:
+                for r in (5, 9):
+                    cr.new_path()
+                    cr.arc(1, 0, r, -.8, .8)
+                    cr.stroke()
+        else:                                    # schermo intero: quattro angoli
+            for dx in (-1, 1):
+                for dy in (-1, 1):
+                    cr.move_to(9 * dx, 3 * dy)
+                    cr.line_to(9 * dx, 8 * dy)
+                    cr.line_to(4 * dx, 8 * dy)
+            cr.stroke()
+        cr.restore()
+
+    # ------------------------------------------------------------------ mouse
 
     def button_at(self, x, y):
         if self.fullscreened:
             return None
-        sx, sy = self.scale_factors()
-        x, y = x / sx + CROP_X, y / sy + CROP_Y
         for name, (left, top, right, bottom) in BUTTONS.items():
             if left <= x < right and top <= y < bottom:
                 return name
@@ -217,22 +439,47 @@ class RoundedPlayer(Gtk.Window):
         if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS or self.fullscreened:
             return False
         name = self.button_at(event.x, event.y)
+        if name:
+            self.held_button = name
+            self.frame.queue_draw()
+        else:
+            self.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+        return True
+
+    def frame_released(self, _widget, event):
+        if event.button != 1 or not self.held_button:
+            return False
+        name, self.held_button = self.held_button, None
+        self.frame.queue_draw()
+        if self.button_at(event.x, event.y) != name:        # rilasciato fuori: annullato
+            return True
         if name == 'close':
             self.close()
-        elif name == 'prev':
+            return True
+        if name == 'prev':
             self.command('playlist-prev', 'weak')
         elif name == 'next':
             self.command('playlist-next', 'weak')
         elif name == 'pause':
             self.command('cycle', 'pause')
-            GLib.timeout_add(150, self._sync_pause_btn)
+        elif name == 'mute':
+            self.command('cycle', 'mute')
         else:
-            self.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+            self.toggle_fullscreen()
+        GLib.timeout_add(150, self._sync_state)
         return True
 
     def frame_motion(self, widget, event):
-        name = 'pointer' if self.button_at(event.x, event.y) else 'move'
-        widget.get_window().set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), name))
+        name = self.button_at(event.x, event.y)
+        if name != self.hover:
+            self.hover = name
+            widget.queue_draw()
+        widget.get_window().set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), 'pointer' if name else 'move'))
+        return False
+
+    def frame_left(self, widget, _event):
+        self.hover = None
+        widget.queue_draw()
         return False
 
     def window_state(self, _widget, event):
@@ -250,105 +497,14 @@ class RoundedPlayer(Gtk.Window):
         else:
             self.fullscreen()
 
-    # ------------------------------------------------------------------ title popup
-
-    def _build_title_popup(self):
-        win = self._make_overlay_win(self._draw_rounded_bg)
-        label = Gtk.Label()
-        label.set_padding(16, 8)
-        css = Gtk.CssProvider()
-        css.load_from_data(
-            b'label { font-family: "NetSkyDiver Mono", Sans; font-size: 15px; '
-            b'font-weight: bold; color: #e8f4ff; }'
-        )
-        label.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        win.add(label)
-        return win, label
-
-    def _position_title_popup(self):
-        self._title_win.show_all()
-        self._title_win.hide()
-        px, py = self.get_position()
-        pw, ph = self.get_size()
-        tw, th = self._title_win.get_size()
-        self._title_win.move(px + (pw - tw) // 2, py + round(ph * 0.855) - th - 8)
-
-    def show_title_fade(self, title):
-        self._title_label.set_text(title)
-        self._position_title_popup()
-        if self._title_timer_id is not None:
-            GLib.source_remove(self._title_timer_id)
-            self._title_timer_id = None
-        self._fade_phase = 'in'
-        self._title_win.set_opacity(0.0)
-        self._title_win.show()
-        self._title_timer_id = GLib.timeout_add(40, self._tick_fade)
-
-    def _tick_fade(self):
-        if self._fade_phase == 'in':
-            alpha = min(1.0, self._title_win.get_opacity() + _FADE_IN_STEP)
-            self._title_win.set_opacity(alpha)
-            if alpha >= 1.0:
-                self._fade_phase = 'hold'
-                self._title_timer_id = GLib.timeout_add(_HOLD_MS, self._begin_fade_out)
-                return False
-            return True
-        elif self._fade_phase == 'out':
-            alpha = max(0.0, self._title_win.get_opacity() - _FADE_OUT_STEP)
-            self._title_win.set_opacity(alpha)
-            if alpha <= 0.0:
-                self._title_win.hide()
-                self._fade_phase = 'idle'
-                self._title_timer_id = None
-                return False
-            return True
-        return False
-
-    def _begin_fade_out(self):
-        self._fade_phase = 'out'
-        self._title_timer_id = GLib.timeout_add(40, self._tick_fade)
-        return False
-
     # ------------------------------------------------------------------ shared helpers
 
-    def _sync_pause_btn(self):
+    def _sync_state(self):
         paused = bool(self.command('get_property', 'pause'))
-        if paused != self.paused:
-            self.paused = paused
+        muted = bool(self.command('get_property', 'mute'))
+        if (paused, muted) != (self.paused, self.muted):
+            self.paused, self.muted = paused, muted
             self.frame.queue_draw()
-        return False
-
-    def _make_overlay_win(self, draw_cb):
-        win = Gtk.Window(type=Gtk.WindowType.POPUP)
-        win.set_decorated(False)
-        win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-        win.set_keep_above(True)
-        win.set_accept_focus(False)
-        win.set_skip_taskbar_hint(True)
-        win.set_skip_pager_hint(True)
-        screen = win.get_screen()
-        visual = screen.get_rgba_visual()
-        if visual:
-            win.set_visual(visual)
-        win.set_app_paintable(True)
-        win.connect('draw', draw_cb)
-        return win
-
-    def _draw_rounded_bg(self, widget, cr):
-        w = widget.get_allocated_width()
-        h = widget.get_allocated_height()
-        cr.set_source_rgba(0, 0, 0, 0)
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-        cr.set_source_rgba(0.03, 0.09, 0.18, 0.92)
-        r = 12
-        cr.arc(r,     r,     r, math.pi,         3 * math.pi / 2)
-        cr.arc(w - r, r,     r, 3 * math.pi / 2, 0)
-        cr.arc(w - r, h - r, r, 0,               math.pi / 2)
-        cr.arc(r,     h - r, r, math.pi / 2,     math.pi)
-        cr.close_path()
-        cr.fill()
         return False
 
     # ------------------------------------------------------------------ player
@@ -393,10 +549,15 @@ class RoundedPlayer(Gtk.Window):
             self.close()
             return False
         title = self.command('get_property', 'media-title')
+        position = self.command('get_property', 'playlist-pos')
+        changed = self.load_backdrop()
         if title and title != self.get_title():
             self.set_title(title)
-            self.show_title_fade(title)
-        self._sync_pause_btn()
+            changed = True
+        if changed or position != self.track:
+            self.track = position
+            self.frame.queue_draw()
+        self._sync_state()
         return True
 
     # ------------------------------------------------------------------ keyboard
@@ -414,7 +575,7 @@ class RoundedPlayer(Gtk.Window):
             self.close()
         elif key == 'space':
             self.command('cycle', 'pause')
-            GLib.timeout_add(150, self._sync_pause_btn)
+            GLib.timeout_add(150, self._sync_state)
         elif key == 'Right':
             self.command('seek', 5)
         elif key == 'Left':
@@ -439,10 +600,6 @@ class RoundedPlayer(Gtk.Window):
         if self.closing:
             return
         self.closing = True
-        if self._title_timer_id is not None:
-            GLib.source_remove(self._title_timer_id)
-            self._title_timer_id = None
-        self._title_win.destroy()
         if self.process is not None and self.process.poll() is None:
             self.command('quit')
             try:

@@ -51,7 +51,7 @@ sbo_install() { # nome pacchetto, con le sue dipendenze
 . /etc/os-release
 case "$ID $ID_LIKE" in
     *arch*)
-        as_root pacman -Syu --needed $PACMAN_FLAGS python python-gobject python-cairo gtk3 mpv curl unzip
+        as_root pacman -Syu --needed $PACMAN_FLAGS python python-gobject python-cairo python-pillow gtk3 mpv curl unzip
         ;;
     *slackware*)
         # Pensato per un'installazione completa di Slackware.
@@ -67,7 +67,7 @@ case "$ID $ID_LIKE" in
         fi
         ;;
     *debian*|*ubuntu*)
-        as_root apt-get install $APT_FLAGS python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 mpv curl unzip
+        as_root apt-get install $APT_FLAGS python3-gi python3-gi-cairo python3-cairo python3-pil gir1.2-gtk-3.0 mpv curl unzip
         ;;
     *)
         echo "Distribuzione non riconosciuta: installa a mano GTK3, PyGObject, pycairo, mpv, curl e unzip." >&2
